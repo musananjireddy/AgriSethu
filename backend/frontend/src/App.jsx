@@ -10,6 +10,8 @@ import {
 import './App.css'
 import { getWeather, getMarket } from './services/farmApi'
 
+const CROP_AI_API_URL = 'https://musananjireddy--agrisethu-crop-ai-api.modal.run'
+
 const copy = {
   en: {
     brandName: 'AgriSethu',
@@ -158,7 +160,8 @@ const cardMeta = [
 ]
 
 function App() {
-  const teluguAudioRef = useRef(null)
+  const analysisAudioRef = useRef(null)
+  const analysisSpeechModeRef = useRef(null)
   const [language, setLanguage] = useState('en')
   const [selectedImage, setSelectedImage] = useState(null)
   const [selectedFile, setSelectedFile] = useState(null)
@@ -226,7 +229,7 @@ function App() {
     }
   }
 
-  const analyzeCrop = async () => {
+  const analyzeCrop = async (requestedLanguage = language) => {
     if (isAnalyzing) return
     if (!selectedFile) {
       setAnalysisMessage('Please upload a crop image first.')
@@ -238,10 +241,10 @@ function App() {
 
     const formData = new FormData()
     formData.append('file', selectedFile)
-    formData.append('language', language)
+    formData.append('language', requestedLanguage)
 
     try {
-      const response = await fetch('https://musananjireddy--agrisethu-crop-ai-api.modal.run/api/crop/analyze', {
+      const response = await fetch(`${CROP_AI_API_URL}/api/crop/analyze`, {
         method: 'POST',
         body: formData,
       })
@@ -278,12 +281,14 @@ function App() {
   const speakAnalysis = async () => {
     if (!analysisMessage) return
 
-    if (language === 'te') {
+    analysisSpeechModeRef.current = null
+
+    if (language === 'te' || language === 'hi') {
       try {
         window.speechSynthesis?.cancel()
-        if (teluguAudioRef.current) {
-          teluguAudioRef.current.pause()
-          teluguAudioRef.current.currentTime = 0
+        if (analysisAudioRef.current) {
+          analysisAudioRef.current.pause()
+          analysisAudioRef.current.currentTime = 0
         }
 
         setIsSpeaking(false)
@@ -295,20 +300,22 @@ function App() {
           analysisMessage.replace(/\r?\n/g, '. ')
         )
 
-        const response = await fetch('http://127.0.0.1:8000/api/tts/telugu', {
+        const response = await fetch(`${CROP_AI_API_URL}/api/tts/${language === 'te' ? 'telugu' : 'hindi'}`, {
           method: 'POST',
           body: formData,
         })
 
         if (!response.ok) {
-          throw new Error('Telugu TTS request failed')
+          const errorMessage = await response.text()
+          throw new Error(errorMessage || 'Speech request failed')
         }
 
         const audioBlob = await response.blob()
         const audioUrl = URL.createObjectURL(audioBlob)
         const audio = new Audio(audioUrl)
 
-        teluguAudioRef.current = audio
+        analysisAudioRef.current = audio
+        analysisSpeechModeRef.current = 'audio'
 
         audio.onplay = () => {
           setIsSpeaking(true)
@@ -323,12 +330,14 @@ function App() {
         }
 
         audio.onended = () => {
+          analysisSpeechModeRef.current = null
           setIsSpeaking(false)
           setIsSpeechPaused(false)
           URL.revokeObjectURL(audioUrl)
         }
 
         audio.onerror = () => {
+          analysisSpeechModeRef.current = null
           setIsSpeaking(false)
           setIsSpeechPaused(false)
           URL.revokeObjectURL(audioUrl)
@@ -336,9 +345,44 @@ function App() {
 
         await audio.play()
       } catch (error) {
-        console.error('Telugu TTS error:', error)
+        console.error(`${language === 'te' ? 'Telugu' : 'Hindi'} TTS error:`, error)
+        if (analysisAudioRef.current) {
+          analysisAudioRef.current.pause()
+          analysisAudioRef.current.currentTime = 0
+          analysisAudioRef.current = null
+        }
         setIsSpeaking(false)
         setIsSpeechPaused(false)
+
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel()
+          analysisSpeechModeRef.current = 'synthesis'
+          const utterance = new SpeechSynthesisUtterance(
+            analysisMessage.replace(/\r?\n/g, '. ')
+          )
+          utterance.lang = language === 'te' ? 'te-IN' : 'hi-IN'
+          utterance.rate = language === 'hi' ? 0.86 : 0.9
+
+          const fallbackVoice = window.speechSynthesis
+            .getVoices()
+            .find((voice) =>
+              voice.lang.toLowerCase().startsWith(language === 'te' ? 'te' : 'hi')
+            )
+          if (fallbackVoice) utterance.voice = fallbackVoice
+
+          utterance.onstart = () => setIsSpeaking(true)
+          utterance.onend = () => {
+            analysisSpeechModeRef.current = null
+            setIsSpeaking(false)
+            setIsSpeechPaused(false)
+          }
+          utterance.onerror = () => {
+            analysisSpeechModeRef.current = null
+            setIsSpeaking(false)
+            setIsSpeechPaused(false)
+          }
+          window.speechSynthesis.speak(utterance)
+        }
       }
 
       return
@@ -358,6 +402,7 @@ function App() {
     const targetLanguage = speechLanguages[language] || 'en-IN'
 
     const startSpeech = () => {
+      analysisSpeechModeRef.current = 'synthesis'
       const voices = window.speechSynthesis.getVoices()
 
       const matchingVoice =
@@ -388,11 +433,13 @@ function App() {
       }
 
       utterance.onend = () => {
+        analysisSpeechModeRef.current = null
         setIsSpeaking(false)
         setIsSpeechPaused(false)
       }
 
       utterance.onerror = () => {
+        analysisSpeechModeRef.current = null
         setIsSpeaking(false)
         setIsSpeechPaused(false)
       }
@@ -413,8 +460,8 @@ function App() {
   }
 
   const pauseAnalysis = () => {
-    if (language === 'te') {
-      const audio = teluguAudioRef.current
+    if (analysisSpeechModeRef.current === 'audio') {
+      const audio = analysisAudioRef.current
 
       if (audio && !audio.paused && !audio.ended) {
         audio.pause()
@@ -425,7 +472,11 @@ function App() {
       return
     }
 
-    if ('speechSynthesis' in window && window.speechSynthesis.speaking) {
+    if (
+      analysisSpeechModeRef.current === 'synthesis' &&
+      'speechSynthesis' in window &&
+      window.speechSynthesis.speaking
+    ) {
       window.speechSynthesis.pause()
       setIsSpeaking(false)
       setIsSpeechPaused(true)
@@ -435,8 +486,8 @@ function App() {
   const resumeAnalysis = () => {
     if (!isSpeechPaused) return
 
-    if (language === 'te') {
-      const audio = teluguAudioRef.current
+    if (analysisSpeechModeRef.current === 'audio') {
+      const audio = analysisAudioRef.current
 
       if (audio && audio.paused && !audio.ended) {
         audio.play()
@@ -445,14 +496,17 @@ function App() {
             setIsSpeechPaused(false)
           })
           .catch((error) => {
-            console.error('Telugu audio resume error:', error)
+            console.error('Analysis audio resume error:', error)
           })
       }
 
       return
     }
 
-    if (!('speechSynthesis' in window)) return
+    if (
+      analysisSpeechModeRef.current !== 'synthesis' ||
+      !('speechSynthesis' in window)
+    ) return
 
     const synth = window.speechSynthesis
     synth.resume()
@@ -465,53 +519,43 @@ function App() {
   }
 
   const stopAnalysis = () => {
-    if (language === 'te') {
-      const audio = teluguAudioRef.current
-
-      if (audio) {
-        audio.pause()
-        audio.currentTime = 0
-      }
-
-      setIsSpeaking(false)
-      setIsSpeechPaused(false)
-      return
+    const audio = analysisAudioRef.current
+    if (audio) {
+      audio.pause()
+      audio.currentTime = 0
     }
 
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel()
-      setIsSpeaking(false)
-      setIsSpeechPaused(false)
-    }
+    window.speechSynthesis?.cancel()
+    analysisSpeechModeRef.current = null
+    setIsSpeaking(false)
+    setIsSpeechPaused(false)
   }
 
   const restartAnalysis = () => {
     if (!analysisMessage) return
 
-    if (language === 'te') {
-      const audio = teluguAudioRef.current
-
-      if (audio) {
-        audio.pause()
-        audio.currentTime = 0
-        audio.play()
-          .then(() => {
-            setIsSpeaking(true)
-            setIsSpeechPaused(false)
-          })
-          .catch((error) => {
-            console.error('Telugu audio restart error:', error)
-          })
-      } else {
-        speakAnalysis()
-      }
-
+    if (analysisSpeechModeRef.current === 'audio' && analysisAudioRef.current) {
+      const audio = analysisAudioRef.current
+      audio.pause()
+      audio.currentTime = 0
+      audio.play()
+        .then(() => {
+          setIsSpeaking(true)
+          setIsSpeechPaused(false)
+        })
+        .catch((error) => {
+          console.error('Analysis audio restart error:', error)
+        })
       return
     }
 
-    if (!('speechSynthesis' in window)) return
+    if (!('speechSynthesis' in window)) {
+      speakAnalysis()
+      return
+    }
 
     window.speechSynthesis.cancel()
+    analysisSpeechModeRef.current = null
     setIsSpeaking(false)
     setIsSpeechPaused(false)
 
@@ -530,6 +574,25 @@ function App() {
     }
   }
 
+  const handleLanguageChange = (event) => {
+    const nextLanguage = event.target.value
+
+    if (analysisAudioRef.current) {
+      analysisAudioRef.current.pause()
+      analysisAudioRef.current.currentTime = 0
+    }
+    window.speechSynthesis?.cancel()
+    analysisSpeechModeRef.current = null
+    setIsSpeaking(false)
+    setIsSpeechPaused(false)
+    setLanguage(nextLanguage)
+
+    if (selectedFile && analysisMessage) {
+      setAnalysisMessage('')
+      setTimeout(() => analyzeCrop(nextLanguage), 0)
+    }
+  }
+
   return (
     <div className="page">
       <header className="header">
@@ -544,7 +607,7 @@ function App() {
           className="language"
           value={language}
           aria-label="Language"
-          onChange={(event) => setLanguage(event.target.value)}
+          onChange={handleLanguageChange}
         >
           <option value="en">English</option>
           <option value="te">{'\u0c24\u0c46\u0c32\u0c41\u0c17\u0c41'}</option>
@@ -715,9 +778,11 @@ function App() {
             <button type="button" onClick={() => setActiveFeature('')}>{text.chat.close}</button>
           </div>
           <iframe
+            key={language}
             title="Farmer Chatbot"
             src={`https://agri-agent-chatbot-api.vercel.app/?lang=${language}`}
-            className="chat-frame" allow="microphone"
+            className="chat-frame"
+            allow="microphone; autoplay"
           />
         </section>
       )}

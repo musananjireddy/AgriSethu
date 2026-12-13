@@ -246,7 +246,8 @@ Rules:
 
         return None
 
-    except Exception:
+    except Exception as error:
+        print("PLANT IMAGE CHECK ERROR:", repr(error))
         return None
 
 def analyze_crop_image(
@@ -264,11 +265,8 @@ def analyze_crop_image(
                 "Please upload a clear photo of a crop leaf or plant."
             )
 
-        if plant_check is None:
-            return (
-                "Image check could not be completed. "
-                "Please try again with a clear crop or plant photo."
-            )
+        # When the vision check is temporarily unavailable, continue with
+        # AgroMind and return an uncertainty result if confidence is too low.
 
         detected_label, confidence = predict_crop_disease(image_bytes)
 
@@ -292,24 +290,83 @@ def analyze_crop_image(
 
         except Exception as error:
             print("QWEN ERROR:", repr(error))
-
-            if "__" in detected_label:
-                crop, problem = detected_label.split("__", 1)
-            else:
-                crop = detected_label
-                problem = "Needs confirmation"
-
-            return (
-                f"Crop: {crop}\n"
-                f"Possible Problem: {problem}\n"
-                f"Confidence: {confidence:.0%}\n\n"
-                "Detailed explanation is temporarily unavailable."
-            )
+            fallback_text = build_local_explanation(detected_label, language)
+            return format_result(fallback_text, detected_label, confidence, language)
 
     except Exception as error:
         print("AGROMIND ERROR:", repr(error))
         raise
 
+
+def build_local_explanation(detected_label, language):
+    if "__" in detected_label:
+        _, problem = detected_label.split("__", 1)
+    else:
+        problem = detected_label.lower()
+
+    if problem == "healthy":
+        if language == "te":
+            return """SEVERITY: తక్కువ
+SYMPTOMS:
+- ఆకులు సాధారణంగా కనిపిస్తాయి
+- తీవ్ర రంగు మార్పులు లేదా కుళ్ళిపోవడం లేదు
+ACTIONS:
+- నీరు మరియు పోషకాలను సమతులంగా ఇవ్వండి
+- మొక్కలను నిత్యం పరిశీలించండి
+TIP:
+- పడిపోతున్న ఆకులను తొలగించి మంచి వాతావరణాన్ని నిర్వహించండి"""
+        if language == "hi":
+            return """SEVERITY: कम
+SYMPTOMS:
+- पत्तियां सामान्य दिखती हैं
+- कोई गंभीर रंग परिवर्तन या सड़न नहीं
+ACTIONS:
+- पानी और पोषक तत्व संतुलित रखें
+- पौधों की नियमित जांच करें
+TIP:
+- गिरती पत्तियां हटाकर अच्छा वायु-संचार बनाए रखें"""
+        return """SEVERITY: Low
+SYMPTOMS:
+- Leaves appear normal
+- No major discoloration or rotting
+ACTIONS:
+- Keep watering and nutrients balanced
+- Inspect the plant regularly
+TIP:
+- Remove fallen leaves and maintain good airflow"""
+
+    if language == "te":
+        return """SEVERITY: మధ్యస్థం
+SYMPTOMS:
+- ఆకులపై మచ్చలు లేదా రంగు మార్పులు ఉన్నాయా చూడండి
+- తెగులు ఆకుల నుండి ఇతర భాగాలకు फैलే అవకాశం ఉంది
+ACTIONS:
+- తీవ్రంగా ప్రభావితమైన ఆకులను తొలగించండి
+- మొక్కల మధ్య వాతావరణం బాగా ఉండేలా చూసుకోండి
+- స్థానిక వ్యవసాయ శాఖ సలహా తీసుకోండి
+TIP:
+- నిటారుగా నీరు పోయడం మరియు పంటను క్రమం తప్పకుండా పరిశీలించడం మానుకోండి"""
+    if language == "hi":
+        return """SEVERITY: मध्यम
+SYMPTOMS:
+- पत्तियों पर धब्बे या रंग बदलने की जांच करें
+- रोग आसपास की पत्तियों तक फैल सकता है
+ACTIONS:
+- अधिक प्रभावित पत्तियां हटाएं
+- पौधों के बीच हवा का अच्छा संचार रखें
+- स्थानीय कृषि विशेषज्ञ से सलाह लें
+TIP:
+- पत्तियों को सीधे गीला करने से बचें और पौधे नियमित रूप से जांचें"""
+    return """SEVERITY: Moderate
+SYMPTOMS:
+- Check leaves for spots or discoloration
+- The problem may spread to nearby leaves
+ACTIONS:
+- Remove severely affected leaves
+- Improve airflow around plants
+- Consult a local agricultural extension officer
+TIP:
+- Avoid overhead watering and inspect plants regularly"""
 
 
 def format_result(raw_text, detected_label, confidence, language):

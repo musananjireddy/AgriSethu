@@ -26,6 +26,7 @@ build/
 # Temporary / backup files
 *_backup*
 *_Backup*
+*.backup
 *.tmp
 *.temp
 
@@ -40,5 +41,11 @@ Thumbs.db
 backend/tts_cache/
 backend/*.mp3
 
+# Generated model artifacts
+*.onnx.data
+
 # Local TTS model
 backend/IndicF5/
+.vercel
+.env*
+!backend/.env.example

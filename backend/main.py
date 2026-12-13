@@ -1,11 +1,15 @@
-﻿from fastapi import FastAPI, UploadFile, File, Form
+import asyncio
 from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
-import edge_tts
-import uuid
+from fastapi.responses import Response
 
 from crop_ai import analyze_crop_image
+from speech import SpeechConfigurationError, SpeechServiceError, synthesize_speech
+
+load_dotenv(Path(__file__).with_name(".env"))
 
 app = FastAPI(title="AgriAgent API")
 
@@ -26,25 +30,22 @@ app.add_middleware(
 def home():
     return {"message": "AgriAgent backend is running"}
 
-@app.post("/api/tts/telugu")
-async def telugu_tts(text: str = Form(...)):
-    output_dir = Path("tts_cache")
-    output_dir.mkdir(exist_ok=True)
+@app.post("/api/tts/{language}")
+async def text_to_speech(language: str, text: str = Form(...)):
+    language = language.lower()
+    if language not in {"telugu", "hindi"}:
+        raise HTTPException(status_code=400, detail="Language must be telugu or hindi.")
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="Text is required.")
 
-    filename = f"{uuid.uuid4().hex}.mp3"
-    output_path = output_dir / filename
+    try:
+        audio = await asyncio.to_thread(synthesize_speech, text, language)
+    except SpeechConfigurationError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except SpeechServiceError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
 
-    communicate = edge_tts.Communicate(
-        text,
-        "te-IN-ShrutiNeural",
-    )
-    await communicate.save(str(output_path))
-
-    return FileResponse(
-        path=str(output_path),
-        media_type="audio/mpeg",
-        filename="telugu_analysis.mp3",
-    )
+    return Response(content=audio, media_type="audio/mpeg")
 
 
 @app.post("/api/crop/analyze")

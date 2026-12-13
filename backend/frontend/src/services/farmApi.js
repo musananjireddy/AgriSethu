@@ -11,7 +11,12 @@ export async function getWeather(city) {
 }
 
 export async function getMarket(commodity, state) {
-  const marketCropMap = { '?????': 'Tomato', '?????': 'Tomato', '??????????': 'Potato', '??????????': 'Maize', '?????': 'Tomato', '???': 'Potato' }
+  const marketCropMap = {
+    'Tomato': 'Tomato',
+    'Tomato': 'Tomato',
+    'Potato': 'Potato',
+    'Corn': 'Maize',
+  }
   commodity = marketCropMap[commodity] || commodity
   const response = await fetch(
     `https://musananjireddy--agrisethu-farm-api-api.modal.run/market?commodity=${encodeURIComponent(commodity)}&state=${encodeURIComponent(state)}`
